@@ -1,0 +1,89 @@
+version: '3.8'
+
+services:
+  # OpenClaw Gateway - Main AI Service
+  openclaw-gateway:
+    image: openclaw:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: openclaw-gateway
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:18789:18789"
+    volumes:
+      - ~/.openclaw:/home/node/.openclaw
+      - openclaw-workspace:/home/node/workspace
+    environment:
+      - NODE_ENV=production
+      - OPENCLAW_GATEWAY_BIND=0.0.0.0
+      - OPENCLAW_GATEWAY_PORT=18789
+    env_file:
+      - ~/.openclaw/.env
+    networks:
+      - openclaw-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:18789/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # OpenClaw CLI - For management commands
+  openclaw-cli:
+    image: openclaw:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: openclaw-cli
+    profiles:
+      - cli
+    volumes:
+      - ~/.openclaw:/home/node/.openclaw
+      - openclaw-workspace:/home/node/workspace
+    env_file:
+      - ~/.openclaw/.env
+    networks:
+      - openclaw-network
+    entrypoint: ["node", "dist/cli/index.js"]
+
+  # OpenClaw Sandbox - Isolated execution environment
+  openclaw-sandbox:
+    image: openclaw-sandbox:bookworm-slim
+    build:
+      context: .
+      dockerfile: Dockerfile.sandbox
+    container_name: openclaw-sandbox
+    profiles:
+      - sandbox
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=100m
+    networks:
+      - openclaw-sandbox
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+          pids: 256
+
+networks:
+  openclaw-network:
+    driver: bridge
+  openclaw-sandbox:
+    driver: bridge
+    internal: true
+
+volumes:
+  openclaw-workspace:
+    driver: local
